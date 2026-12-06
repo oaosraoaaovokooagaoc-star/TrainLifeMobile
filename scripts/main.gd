@@ -1,6 +1,6 @@
 extends Node3D
 
-class VirtualJoystick extends Control:
+class TrainLifeJoystick extends Control:
     signal changed(value: Vector2)
 
     var value := Vector2.ZERO
@@ -197,7 +197,7 @@ func create_ui():
     wind_label.add_theme_font_size_override("font_size", 22)
     layer.add_child(wind_label)
 
-    var joystick = VirtualJoystick.new()
+    var joystick = TrainLifeJoystick.new()
     joystick.position = Vector2(25, 500)
     joystick.changed.connect(_on_joystick_changed)
     layer.add_child(joystick)

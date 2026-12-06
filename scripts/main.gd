@@ -1,446 +1,341 @@
 extends Node3D
 
 class MobileStick extends Control:
-    signal changed(value: Vector2)
+signal changed(value: Vector2)
 
-    var value := Vector2.ZERO
-    var dragging := false
-
-    func _ready():
-        custom_minimum_size = Vector2(180, 180)
-        mouse_filter = Control.MOUSE_FILTER_STOP
-
-    func _draw():
-        var center = size * 0.5
-        draw_circle(center, 78.0, Color(0.1, 0.1, 0.1, 0.45))
-        draw_arc(center, 78.0, 0.0, TAU, 48, Color(1, 1, 1, 0.7), 3.0)
-        draw_circle(center + value * 48.0, 30.0, Color(0.75, 0.75, 0.85, 0.85))
-
-    func set_from_position(pos: Vector2):
-        var offset = pos - size * 0.5
-        value = (offset / 55.0).limit_length(1.0)
-        changed.emit(value)
-        queue_redraw()
-
-    func release_joystick():
-        dragging = false
-        value = Vector2.ZERO
-        changed.emit(value)
-        queue_redraw()
-
-    func _gui_input(event: InputEvent):
-        if event is InputEventScreenTouch:
-            dragging = event.pressed
-            if dragging:
-                set_from_position(event.position)
-            else:
-                release_joystick()
-        elif event is InputEventScreenDrag and dragging:
-            set_from_position(event.position)
-        elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-            dragging = event.pressed
-            if dragging:
-                set_from_position(event.position)
-            else:
-                release_joystick()
-        elif event is InputEventMouseMotion and dragging:
-            set_from_position(event.position)
-
-var speed := 0.0
-var running := true
-var first_person := false
-var train_index := 0
-
-var trains := ["Электричка", "Локомотив", "Грузовой поезд", "Двухэтажный поезд", "Стриж"]
-var colors := [
-    Color(0.1, 0.5, 0.9),
-    Color(0.8, 0.2, 0.1),
-    Color(0.2, 0.2, 0.2),
-    Color(0.8, 0.8, 0.8),
-    Color(0.1, 0.1, 0.6)
-]
-
-var train: Node3D
-var camera: Camera3D
-var speed_label: Label
-var status: Label
-var train_label: Label
-
-var health := 100
-var bones := 100
-var stamina := 100
-var game_minutes := 6.0 * 60.0
-var day_length_seconds := 600.0
-var time_label: Label
-var sun: DirectionalLight3D
-var environment: Environment
-
-var player: CharacterBody3D
-var joystick_vector := Vector2.ZERO
-var wind_label: Label
-var stumble_timer := 0.0
-var wind_event_300 := false
-var wind_event_400 := false
+var value := Vector2.ZERO
+var dragging := false
 
 func _ready():
-    create_world()
-    create_train()
-    create_player()
-    create_ui()
-    update_camera()
+custom_minimum_size = Vector2(180, 180)
+mouse_filter = Control.MOUSE_FILTER_STOP
+
+func _draw():
+var center = size * 0.5
+draw_circle(center, 78.0, Color(0.1, 0.1, 0.1, 0.45))
+draw_arc(center, 78.0, 0.0, TAU, 48, Color.WHITE, 3.0)
+draw_circle(center + value * 48.0, 30.0, Color(0.75, 0.75, 0.85, 0.85))
+
+func set_from_position(pos: Vector2):
+var offset = pos - size * 0.5
+value = (offset / 55.0).limit_length(1.0)
+changed.emit(value)
+queue_redraw()
+
+func release_joystick():
+dragging = false
+value = Vector2.ZERO
+changed.emit(value)
+queue_redraw()
+
+func _gui_input(event: InputEvent):
+if event is InputEventScreenTouch:
+dragging = event.pressed
+if dragging:
+set_from_position(event.position)
+else:
+release_joystick()
+elif event is InputEventScreenDrag and dragging:
+set_from_position(event.position)
+elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+dragging = event.pressed
+if dragging:
+set_from_position(event.position)
+else:
+release_joystick()
+
+
+var joystick_value := Vector2.ZERO
+var health := 100.0
+var stamina := 100.0
+var game_speed := 0.0
+var running := false
+var first_person := false
+var wind_power := 0.0
+var game_time := 6.0
+var fallen := false
+
+var player: CharacterBody3D
+var camera: Camera3D
+var train: Node3D
+var world_environment: WorldEnvironment
+
+var speed_label: Label
+var status_label: Label
+var health_label: Label
+var time_label: Label
+var wind_label: Label
+
+var train_names := ["Passenger Express", "Freight Train", "Electric Train"]
+var train_index := 0
+
+
+func _ready():
+create_world()
+create_player()
+create_train()
+create_ui()
+set_process(true)
+
 
 func create_world():
-    var world = WorldEnvironment.new()
-    var env = Environment.new()
-    environment = env
-    environment.background_mode = Environment.BG_COLOR
-    world.environment = env
-    add_child(world)
+world_environment = WorldEnvironment.new()
+world_environment.environment = Environment.new()
+world_environment.environment.background_mode = Environment.BG_SKY
+world_environment.environment.sky = Sky.new()
+world_environment.environment.sky.sky_material = ProceduralSkyMaterial.new()
+world_environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+world_environment.environment.ambient_light_color = Color(0.55, 0.58, 0.7)
+add_child(world_environment)
 
-    var light = DirectionalLight3D.new()
-    sun = light
-    light.rotation_degrees = Vector3(-45, 30, 0)
-    add_child(light)
+var sun = DirectionalLight3D.new()
+sun.rotation_degrees = Vector3(-48, -35, 0)
+sun.light_energy = 1.2
+add_child(sun)
 
-    var ground = MeshInstance3D.new()
-    var ground_mesh = BoxMesh.new()
-    ground_mesh.size = Vector3(30, 0.5, 400)
-    ground.mesh = ground_mesh
-    ground.position = Vector3(0, -1, -100)
-    var ground_mat = StandardMaterial3D.new()
-    ground_mat.albedo_color = Color(0.15, 0.35, 0.15)
-    ground.material_override = ground_mat
-    add_child(ground)
+make_box("Ground", Vector3(0, -0.5, 0), Vector3(120, 1, 120), Color(0.22, 0.28, 0.22))
+make_box("Platform", Vector3(0, 0.1, 5), Vector3(100, 0.3, 5), Color(0.48, 0.48, 0.48))
 
-    for x in [-1.0, 1.0]:
-        var rail = MeshInstance3D.new()
-        var rail_mesh = BoxMesh.new()
-        rail_mesh.size = Vector3(0.15, 0.15, 400)
-        rail.mesh = rail_mesh
-        rail.position = Vector3(x, -0.45, -100)
-        add_child(rail)
+for z in range(-50, 51, 2):
+make_box("Sleeper", Vector3(0, 0.05, z), Vector3(3.5, 0.15, 0.25), Color(0.25, 0.16, 0.1))
 
-    create_station()
+for x in [-1.0, 1.0]:
+make_box("Rail", Vector3(x, 0.2, 0), Vector3(0.15, 0.2, 110), Color(0.55, 0.58, 0.62))
 
-func create_train():
-    train = Node3D.new()
-    add_child(train)
+create_station()
 
-    var body = MeshInstance3D.new()
-    body.name = "Body"
-    var mesh = BoxMesh.new()
-    mesh.size = Vector3(3.5, 3.5, 18)
-    body.mesh = mesh
 
-    var material = StandardMaterial3D.new()
-    material.albedo_color = colors[train_index]
-    body.material_override = material
-    body.position.y = 1.5
-    train.add_child(body)
+func create_station():
+make_box("Station Building", Vector3(-10, 2, 8), Vector3(8, 4, 12), Color(0.65, 0.68, 0.72))
+make_box("Station Roof", Vector3(-10, 4.2, 8), Vector3(9, 0.3, 13), Color(0.18, 0.2, 0.25))
+
+for z in [-8, -2, 4, 10, 16, 22]:
+make_box("Platform Lamp", Vector3(-5, 3, z), Vector3(0.15, 6, 0.15), Color(0.2, 0.2, 0.22))
+make_box("Lamp Light", Vector3(-5, 6, z), Vector3(1.2, 0.2, 1.2), Color(1.0, 0.85, 0.55))
+
+for z in [-15, -8, 0, 8, 16, 24]:
+make_tree(Vector3(-18, 0, z))
+make_tree(Vector3(18, 0, z))
+
+
+func make_tree(pos: Vector3):
+var trunk = make_box("Tree Trunk", pos + Vector3(0, 1.5, 0), Vector3(0.6, 3, 0.6), Color(0.3, 0.17, 0.08))
+var leaves = make_box("Tree Leaves", pos + Vector3(0, 4, 0), Vector3(3, 3, 3), Color(0.12, 0.38, 0.16))
+
 
 func create_player():
-    player = CharacterBody3D.new()
-    player.name = "Player"
-    player.position = Vector3(5, 0, -90)
+player = CharacterBody3D.new()
+player.name = "Player"
+player.position = Vector3(4, 1, 8)
+add_child(player)
 
-    var collision = CollisionShape3D.new()
-    var capsule = CapsuleShape3D.new()
-    capsule.radius = 0.35
-    capsule.height = 1.8
-    collision.shape = capsule
-    collision.position.y = 0.9
-    player.add_child(collision)
+var capsule = CapsuleMesh.new()
+capsule.radius = 0.4
+capsule.height = 1.8
 
-    var visual = MeshInstance3D.new()
-    var capsule_mesh = CapsuleMesh.new()
-    capsule_mesh.radius = 0.35
-    capsule_mesh.height = 1.8
-    visual.mesh = capsule_mesh
-    visual.position.y = 0.9
+var visual = MeshInstance3D.new()
+visual.mesh = capsule
+visual.position.y = 0.9
+visual.material_override = make_material(Color(0.2, 0.45, 0.85))
+player.add_child(visual)
 
-    var player_material = StandardMaterial3D.new()
-    player_material.albedo_color = Color(0.2, 0.55, 0.9)
-    visual.material_override = player_material
-    player.add_child(visual)
+var collision = CollisionShape3D.new()
+var shape = CapsuleShape3D.new()
+shape.radius = 0.4
+shape.height = 1.8
+collision.shape = shape
+collision.position.y = 0.9
+player.add_child(collision)
 
-    add_child(player)
+camera = Camera3D.new()
+camera.position = Vector3(0, 2.5, 5)
+camera.current = true
+player.add_child(camera)
+camera.look_at(player.position + Vector3(0, 1, -4))
 
-    camera = Camera3D.new()
-    player.add_child(camera)
+
+func create_train():
+train = Node3D.new()
+train.name = "Train"
+train.position = Vector3(0, 0, -15)
+add_child(train)
+
+make_train_part("Body", Vector3(0, 1.8, 0), Vector3(3, 3.2, 14), Color(0.7, 0.12, 0.12))
+make_train_part("Roof", Vector3(0, 3.5, 0), Vector3(3.2, 0.3, 14), Color(0.18, 0.18, 0.2))
+make_train_part("Front Window", Vector3(0, 2.6, 7.05), Vector3(2.4, 1.0, 0.1), Color(0.15, 0.3, 0.4))
+
+for z in [-4, 0, 4]:
+make_train_part("Window Left", Vector3(-1.51, 2.5, z), Vector3(0.1, 1.1, 2), Color(0.1, 0.3, 0.42))
+make_train_part("Window Right", Vector3(1.51, 2.5, z), Vector3(0.1, 1.1, 2), Color(0.1, 0.3, 0.42))
+
+for z in [-5, 5]:
+for x in [-1.2, 1.2]:
+var wheel = make_train_part("Wheel", Vector3(x, 0.55, z), Vector3(0.7, 0.7, 0.7), Color(0.08, 0.08, 0.08))
+wheel.rotation_degrees.z = 90
+
+
+func make_train_part(part_name: String, pos: Vector3, dimensions: Vector3, color: Color):
+var mesh = MeshInstance3D.new()
+mesh.name = part_name
+var box = BoxMesh.new()
+box.size = dimensions
+mesh.mesh = box
+mesh.position = pos
+mesh.material_override = make_material(color)
+train.add_child(mesh)
+return mesh
+
+
+func make_box(box_name: String, pos: Vector3, dimensions: Vector3, color: Color):
+var mesh = MeshInstance3D.new()
+mesh.name = box_name
+var box = BoxMesh.new()
+box.size = dimensions
+mesh.mesh = box
+mesh.position = pos
+mesh.material_override = make_material(color)
+add_child(mesh)
+return mesh
+
+
+func make_material(color: Color):
+var material = StandardMaterial3D.new()
+material.albedo_color = color
+material.roughness = 0.8
+return material
 
 
 func create_ui():
-    var layer = CanvasLayer.new()
-    add_child(layer)
+var layer = CanvasLayer.new()
+add_child(layer)
 
-    speed_label = Label.new()
-    speed_label.position = Vector2(25, 20)
-    speed_label.add_theme_font_size_override("font_size", 28)
-    layer.add_child(speed_label)
+var root = Control.new()
+root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+layer.add_child(root)
 
-    status = Label.new()
-    status.position = Vector2(25, 60)
-    status.add_theme_font_size_override("font_size", 20)
-    layer.add_child(status)
+speed_label = make_label(root, "СКОРОСТЬ: 0", Vector2(20, 15))
+status_label = make_label(root, "СТАТУС: ГОТОВ", Vector2(20, 50))
+health_label = make_label(root, "ЗДОРОВЬЕ: 100", Vector2(20, 85))
+time_label = make_label(root, "ВРЕМЯ: 06:00", Vector2(20, 120))
+wind_label = make_label(root, "ВЕТЕР: 0%", Vector2(20, 155))
 
-    train_label = Label.new()
-    train_label.position = Vector2(25, 100)
-    train_label.add_theme_font_size_override("font_size", 20)
-    layer.add_child(train_label)
-    time_label = Label.new()
-    time_label.position = Vector2(25, 140)
-    time_label.add_theme_font_size_override("font_size", 22)
-    layer.add_child(time_label)
+var stick = MobileStick.new()
+stick.position = Vector2(35, 490)
+root.add_child(stick)
+stick.changed.connect(func(v): joystick_value = v)
 
-    wind_label = Label.new()
-    wind_label.position = Vector2(25, 180)
-    wind_label.add_theme_font_size_override("font_size", 22)
-    layer.add_child(wind_label)
-
-    var joystick = MobileStick.new()
-    joystick.position = Vector2(25, 500)
-    joystick.changed.connect(_on_joystick_changed)
-    layer.add_child(joystick)
-
-    var warning = Label.new()
-    warning.text = "ВНИМАНИЕ: катание снаружи поездов опасно для жизни"
-    warning.position = Vector2(25, 215)
-    warning.add_theme_color_override("font_color", Color(1, 0.3, 0.2))
-    layer.add_child(warning)
-
-    add_button(layer, "Камера", toggle_camera, Vector2(230, 190))
-    add_button(layer, "Поезд", next_train, Vector2(230, 245))
-    add_button(layer, "Пуск / Стоп", toggle_train, Vector2(230, 300))
-    add_button(layer, "Телефон", show_phone, Vector2(230, 355))
-    add_button(layer, "Рюкзак", show_backpack, Vector2(230, 410))
-    add_button(layer, "Настройки", show_settings, Vector2(230, 465))
-
-func add_button(parent, caption, action, pos):
-    var button = Button.new()
-    button.text = caption
-    button.position = pos
-    button.custom_minimum_size = Vector2(180, 45)
-    button.pressed.connect(action)
-    parent.add_child(button)
-
-func update_camera():
-    if first_person:
-        camera.position = Vector3(0, 1.6, 0)
-    else:
-        camera.position = Vector3(0, 4, 8)
-    camera.look_at(player.global_position + Vector3(0, 1, -5))
+make_button(root, "КАМЕРА", Vector2(1030, 30), Vector2(190, 55), toggle_camera)
+make_button(root, "ПОЕЗД", Vector2(1030, 100), Vector2(190, 55), change_train)
+make_button(root, "СТАРТ / СТОП", Vector2(1030, 170), Vector2(190, 55), toggle_running)
+make_button(root, "ТЕЛЕФОН", Vector2(1030, 240), Vector2(190, 55), show_phone)
+make_button(root, "РУКИ", Vector2(1030, 310), Vector2(190, 55), animate_hands)
+make_button(root, "ВСТАТЬ", Vector2(1030, 380), Vector2(190, 55), stand_up)
 
 
-func _on_joystick_changed(value: Vector2):
-    joystick_vector = value
+func make_label(parent: Control, content: String, pos: Vector2):
+var label = Label.new()
+label.text = content
+label.position = pos
+label.add_theme_font_size_override("font_size", 23)
+label.add_theme_color_override("font_color", Color.WHITE)
+parent.add_child(label)
+return label
 
 
-func update_wind():
-    if speed < 100:
-        wind_label.text = "Ветер: почти нет"
-    elif speed < 200:
-        wind_label.text = "Ветер: лёгкий"
-    elif speed < 300:
-        wind_label.text = "Ветер: сильный"
-    elif speed < 400:
-        wind_label.text = "Ветер: штормовой!"
-    else:
-        wind_label.text = "Ветер: ЭКСТРЕМАЛЬНЫЙ!"
+func make_button(parent: Control, caption: String, pos: Vector2, dimensions: Vector2, action: Callable):
+var button = Button.new()
+button.text = caption
+button.position = pos
+button.size = dimensions
+button.add_theme_font_size_override("font_size", 20)
+button.pressed.connect(action)
+parent.add_child(button)
+return button
 
-
-func check_wind_events(previous_speed: float):
-    if previous_speed < 300 and speed >= 300 and not wind_event_300:
-        wind_event_300 = true
-        if randf() < 0.25:
-            stumble_timer = 2.0
-
-    if previous_speed < 400 and speed >= 400 and not wind_event_400:
-        wind_event_400 = true
-        if randf() < 0.5:
-            stumble_timer = 3.0
 
 func toggle_camera():
-    first_person = not first_person
-    update_camera()
+first_person = not first_person
+if first_person:
+camera.position = Vector3(0, 1.55, 0.15)
+else:
+camera.position = Vector3(0, 2.5, 5)
+camera.rotation = Vector3.ZERO
 
-func next_train():
-    train_index = (train_index + 1) % trains.size()
-    var material = StandardMaterial3D.new()
-    material.albedo_color = colors[train_index]
-    train.get_node("Body").material_override = material
 
-func toggle_train():
-    running = not running
+func change_train():
+train_index = (train_index + 1) % train_names.size()
+status_label.text = "ПОЕЗД: " + train_names[train_index]
+
+
+func toggle_running():
+running = not running
+status_label.text = "СТАТУС: " + ("ДВИЖЕНИЕ" if running else "ОСТАНОВКА")
+
 
 func show_phone():
-    print("Телефон: скорость ", int(speed), " км/ч")
+status_label.text = "ТЕЛЕФОН: TRAIN LIFE MOBILE"
 
-func show_backpack():
-    print("Рюкзак: инвентарь")
 
-func show_settings():
-    print("Настройки TRAIN LIFE MOBILE")
+func animate_hands():
+status_label.text = "АНИМАЦИЯ РУК"
+
+
+func stand_up():
+fallen = false
+player.position.y = 1
+health = minf(100.0, health + 5.0)
+status_label.text = "СТАТУС: ГОТОВ"
+
 
 func _process(delta):
-    var previous_speed = speed
+game_time += delta / 60.0
+if game_time >= 24.0:
+game_time = 0.0
 
-    if running:
-        speed = min(speed + delta * 5, 450)
-    else:
-        speed = max(speed - delta * 10, 0)
+if running:
+game_speed = minf(game_speed + delta * 8.0, 120.0)
+else:
+game_speed = maxf(game_speed - delta * 15.0, 0.0)
 
-    check_wind_events(previous_speed)
-    update_wind()
+wind_power = clampf(game_speed / 120.0 * 100.0, 0.0, 100.0)
 
-    if stumble_timer > 0:
-        stumble_timer = max(stumble_timer - delta, 0)
-        player.velocity = Vector3.ZERO
-    else:
-        player.velocity = Vector3(joystick_vector.x, 0, joystick_vector.y) * 4.0
+if not fallen:
+update_player(delta)
 
-    player.move_and_slide()
-
-    update_day_night(delta)
-    speed_label.text = "Скорость: %d км/ч" % int(speed)
-    status.text = "Здоровье: %d | Кости: %d | Выносливость: %d" % [health, bones, stamina]
-
-    if stumble_timer > 0:
-        status.text += " | Потеря равновесия!"
-
-    train_label.text = "Поезд: " + trains[train_index]
-
-func update_day_night(delta):
-    game_minutes = fmod(game_minutes + delta * 1440.0 / day_length_seconds, 1440.0)
-
-    var hour = game_minutes / 60.0
-    var daylight = clamp(sin(game_minutes / 1440.0 * TAU - PI / 2.0), 0.0, 1.0)
-
-    environment.background_color = Color(0.015, 0.02, 0.08).lerp(
-        Color(0.45, 0.7, 0.95), daylight
-    )
-
-    environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-    environment.ambient_light_color = Color(0.18, 0.2, 0.38).lerp(
-        Color(1.0, 0.92, 0.78), daylight
-    )
-    environment.ambient_light_energy = 0.25 + daylight * 0.75
-
-    sun.light_energy = daylight * 1.2
-    sun.light_color = Color(0.55, 0.62, 1.0).lerp(
-        Color(1.0, 0.9, 0.72), daylight
-    )
-    sun.rotation_degrees.x = hour * 15.0 - 90.0
-
-    var total_minutes = int(game_minutes)
-    var hours = int(total_minutes / 60)
-    var minutes = total_minutes % 60
-
-    time_label.text = "Время: %02d:%02d" % [hours, minutes]
-
-func create_station():
-    # Щебень под железнодорожными путями
-    create_box(Vector3(0, -0.72, -100), Vector3(4.5, 0.15, 400), Color(0.28, 0.27, 0.25))
-
-    # Шпалы
-    for i in range(160):
-        var z = -298.0 + i * 2.5
-        create_box(Vector3(0, -0.55, z), Vector3(3.4, 0.18, 0.38), Color(0.25, 0.13, 0.07))
-
-    # Платформа
-    create_box(Vector3(4.5, -0.35, -100), Vector3(5.0, 0.7, 90), Color(0.42, 0.43, 0.45))
-
-    # Край платформы
-    create_box(Vector3(2.0, 0.02, -100), Vector3(0.18, 0.08, 90), Color(0.95, 0.75, 0.15))
-
-    # Скамейки
-    for z in [-65.0, -100.0, -135.0]:
-        create_box(Vector3(5.0, 0.55, z), Vector3(2.0, 0.12, 0.7), Color(0.35, 0.19, 0.09))
-        create_box(Vector3(5.0, 0.25, z), Vector3(0.12, 0.55, 0.55), Color(0.2, 0.2, 0.2))
-
-    # Деревья и кусты по сторонам
-    for i in range(14):
-        var z = -270.0 + i * 25.0
-        create_tree(-10.0, z)
-        create_tree(10.0, z)
-        create_bush(-7.0, z + 8.0)
-        create_bush(8.0, z + 12.0)
-
-    # Фонари платформы
-    for z in [-60.0, -85.0, -110.0, -135.0]:
-        create_lamp(6.5, z)
+update_environment()
+update_labels()
 
 
-func create_box(pos: Vector3, box_size: Vector3, color: Color):
-    var obj = MeshInstance3D.new()
-    var mesh = BoxMesh.new()
-    mesh.size = box_size
-    obj.mesh = mesh
-    obj.position = pos
+func update_player(delta):
+var direction = Vector3(joystick_value.x, 0, joystick_value.y)
+var speed = 5.0 if stamina > 0 else 2.0
 
-    var mat = StandardMaterial3D.new()
-    mat.albedo_color = color
-    obj.material_override = mat
-    add_child(obj)
+player.velocity.x = direction.x * speed
+player.velocity.z = direction.z * speed
 
+if not player.is_on_floor():
+player.velocity.y -= 18.0 * delta
+else:
+player.velocity.y = 0.0
 
-func create_tree(x: float, z: float):
-    var trunk = MeshInstance3D.new()
-    var trunk_mesh = CylinderMesh.new()
-    trunk_mesh.top_radius = 0.18
-    trunk_mesh.bottom_radius = 0.28
-    trunk_mesh.height = 3.0
-    trunk.mesh = trunk_mesh
-    trunk.position = Vector3(x, 0.5, z)
+player.move_and_slide()
 
-    var trunk_mat = StandardMaterial3D.new()
-    trunk_mat.albedo_color = Color(0.3, 0.16, 0.08)
-    trunk.material_override = trunk_mat
-    add_child(trunk)
+if direction.length() > 0.1:
+player.rotation.y = lerp_angle(player.rotation.y, atan2(-direction.x, -direction.z), delta * 8.0)
 
-    var leaves = MeshInstance3D.new()
-    var leaves_mesh = SphereMesh.new()
-    leaves_mesh.radius = 1.5
-    leaves_mesh.height = 3.0
-    leaves.mesh = leaves_mesh
-    leaves.position = Vector3(x, 2.7, z)
-
-    var leaves_mat = StandardMaterial3D.new()
-    leaves_mat.albedo_color = Color(0.08, 0.35, 0.12)
-    leaves.material_override = leaves_mat
-    add_child(leaves)
+stamina = maxf(0.0, stamina - direction.length() * delta * 5.0)
+if direction.length() < 0.1:
+stamina = minf(100.0, stamina + delta * 8.0)
 
 
-func create_bush(x: float, z: float):
-    var bush = MeshInstance3D.new()
-    var mesh = SphereMesh.new()
-    mesh.radius = 0.8
-    mesh.height = 1.0
-    bush.mesh = mesh
-    bush.position = Vector3(x, -0.1, z)
-
-    var mat = StandardMaterial3D.new()
-    mat.albedo_color = Color(0.12, 0.3, 0.08)
-    bush.material_override = mat
-    add_child(bush)
+func update_environment():
+var energy = 0.3 + 0.9 * (sin((game_time - 6.0) / 24.0 * TAU) + 1.0) / 2.0
+if world_environment.environment:
+world_environment.environment.ambient_light_color = Color(energy * 0.6, energy * 0.65, energy * 0.8)
 
 
-func create_lamp(x: float, z: float):
-    var pole = MeshInstance3D.new()
-    var pole_mesh = CylinderMesh.new()
-    pole_mesh.top_radius = 0.07
-    pole_mesh.bottom_radius = 0.1
-    pole_mesh.height = 5.0
-    pole.mesh = pole_mesh
-    pole.position = Vector3(x, 2.5, z)
-
-    var pole_mat = StandardMaterial3D.new()
-    pole_mat.albedo_color = Color(0.18, 0.18, 0.2)
-    pole.material_override = pole_mat
-    add_child(pole)
-
-    var lamp = OmniLight3D.new()
-    lamp.position = Vector3(x, 5.0, z)
-    lamp.light_color = Color(1.0, 0.82, 0.55)
-    lamp.light_energy = 1.5
-    lamp.omni_range = 12.0
-    add_child(lamp)
+func update_labels():
+speed_label.text = "СКОРОСТЬ: " + str(roundi(game_speed)) + " км/ч"
+health_label.text = "ЗДОРОВЬЕ: " + str(roundi(health)) + " | ВЫНОСЛИВОСТЬ: " + str(roundi(stamina))
+time_label.text = "ВРЕМЯ: " + "%02d:%02d" % [int(game_time), int(fmod(game_time * 60.0, 60.0))]
+wind_label.text = "ВЕТЕР: " + str(roundi(wind_power)) + "%"
